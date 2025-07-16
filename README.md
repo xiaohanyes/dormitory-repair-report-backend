@@ -1,4 +1,4 @@
-# 宿舍维修报修平台后端系统
+# 宿舍维修报修平台后端系统 - AI编写
 
 [![Java](https://img.shields.io/badge/Java-17-orange.svg)](https://www.oracle.com/java/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5.3-brightgreen.svg)](https://spring.io/projects/spring-boot)
