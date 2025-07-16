@@ -1,0 +1,59 @@
+server:
+  port: 8181
+  servlet:
+    context-path: /api
+    session:
+      timeout: 30m
+spring:
+  application:
+    name: dormitory-repair-report-backend
+  # 数据源配置
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://localhost:3306/dormitory_repair_report_backend?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
+    username: root
+    password: root
+
+  # Session配置
+  session:
+    store-type: memory
+    timeout: 30m
+  profiles:
+    active: local
+
+# MyBatis Plus配置
+mybatis-plus:
+  configuration:
+    # 开启驼峰命名转换
+    map-underscore-to-camel-case: true
+    # 开启SQL日志
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+  global-config:
+    db-config:
+      # 逻辑删除字段
+      logic-delete-field: isDeleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+      # 主键策略
+      id-type: auto
+  mapper-locations: classpath*:/mapper/**/*.xml
+
+# Knife4j配置
+knife4j:
+  enable: true
+  openapi:
+    title: 宿舍维修报修平台API文档
+    description: 宿舍维修报修平台后端接口文档
+    version: 1.0.0
+    concat: xiaoh@example.com
+  setting:
+    language: zh_cn
+
+# AI配置
+ai:
+  zhipu:
+    api-key: ${zhipu.api-key}
+    base-url: https://open.bigmodel.cn/api/paas/v4/chat/completions
+    model: glm-z1-airx
+    timeout: 30
+    max-retries: 3
