@@ -19,7 +19,7 @@ spring:
     store-type: memory
     timeout: 30m
   profiles:
-    active: local
+    active: test
 
 # MyBatis Plus配置
 mybatis-plus:

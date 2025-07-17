@@ -7,6 +7,7 @@ import java.io.Serializable;
 
 /**
  * 物料查询请求
+ * 支持游标分页和页码显示的混合模式
  */
 @Data
 @Schema(description = "物料查询请求")
@@ -27,8 +28,11 @@ public class MaterialQueryRequest implements Serializable {
     @Schema(description = "页面大小", example = "10")
     private Integer pageSize = 10;
 
-    @Schema(description = "游标ID，用于分页查询")
-    private Integer lastId;
+    @Schema(description = "当前页码，用于前端分页组件显示", example = "1")
+    private Long current = 1L;
+
+    @Schema(description = "游标ID，用于游标分页查询（性能优化）")
+    private Long lastId;
 
     private static final long serialVersionUID = 1L;
 }

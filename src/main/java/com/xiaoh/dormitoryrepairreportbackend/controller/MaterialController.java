@@ -6,6 +6,7 @@ import com.xiaoh.dormitoryrepairreportbackend.common.BaseResponse;
 import com.xiaoh.dormitoryrepairreportbackend.common.ErrorCode;
 import com.xiaoh.dormitoryrepairreportbackend.constant.UserConstant;
 import com.xiaoh.dormitoryrepairreportbackend.exception.BusinessException;
+import com.xiaoh.dormitoryrepairreportbackend.model.dto.common.PageResponse;
 import com.xiaoh.dormitoryrepairreportbackend.model.dto.common.UpdateRequest;
 import com.xiaoh.dormitoryrepairreportbackend.model.dto.material.MaterialAddRequest;
 import com.xiaoh.dormitoryrepairreportbackend.model.dto.material.MaterialQueryRequest;
@@ -129,12 +130,13 @@ public class MaterialController {
     }
 
     /**
-     * 分页获取物料列表（游标分页）
+     * 分页获取物料列表
+     * 使用游标分页保持性能，同时返回完整分页信息
      */
     @PostMapping("/list/page")
-    @Operation(summary = "分页获取物料列表", description = "使用游标分页获取物料列表")
+    @Operation(summary = "分页获取物料列表", description = "使用游标分页获取物料列表，返回完整分页信息（总记录数、总页数等）")
     @RequireRole({UserConstant.UserType.ADMIN, UserConstant.UserType.MAINTENANCE})
-    public BaseResponse<List<Material>> listMaterialByPage(@RequestBody MaterialQueryRequest materialQueryRequest) {
+    public BaseResponse<PageResponse<Material>> listMaterialByPage(@RequestBody MaterialQueryRequest materialQueryRequest) {
         if (materialQueryRequest == null) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -156,13 +158,25 @@ public class MaterialController {
             }
         }
 
-        // 添加游标分页
-        QueryUtils.addCursorPagination(queryWrapper,
-                materialQueryRequest.getLastId() != null ? materialQueryRequest.getLastId().longValue() : null,
-                materialQueryRequest.getPageSize());
+        // 查询总记录数（不包含分页条件）
+        QueryWrapper<Material> countWrapper = QueryUtils.createCountQueryWrapper(queryWrapper);
+        Long total = materialService.count(countWrapper);
 
+        // 添加游标分页
+        QueryUtils.addCursorPagination(queryWrapper, materialQueryRequest.getLastId(), materialQueryRequest.getPageSize());
+
+        // 查询物料列表
         List<Material> materialList = materialService.list(queryWrapper);
-        return BaseResponse.success(materialList);
+
+        // 获取下一页游标
+        Long nextCursor = QueryUtils.getNextCursor(materialList);
+
+        // 计算当前页码
+        Long current = QueryUtils.calculateCurrentPage(materialQueryRequest.getLastId(), materialQueryRequest.getPageSize(), total);
+
+        // 构建分页响应
+        PageResponse<Material> pageResponse = PageResponse.of(materialList, current, materialQueryRequest.getPageSize().longValue(), total, nextCursor);
+        return BaseResponse.success(pageResponse);
     }
 
     /**

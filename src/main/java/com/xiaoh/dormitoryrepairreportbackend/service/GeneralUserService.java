@@ -69,4 +69,17 @@ public interface GeneralUserService extends IService<GeneralUser> {
      * @return 是否成功
      */
     boolean updatePassword(Long userId, String oldPassword, String newPassword);
+
+    /**
+     * 管理员更新用户信息（包括用户类型）
+     *
+     * @param userId 用户ID
+     * @param nickName 昵称
+     * @param email 邮箱
+     * @param phoneNumber 手机号
+     * @param userType 用户类型
+     * @param dormitoryName 宿舍地址（仅学生用户）
+     * @return 是否成功
+     */
+    boolean adminUpdateUserInfo(Long userId, String nickName, String email, String phoneNumber, Integer userType, String dormitoryName);
 }

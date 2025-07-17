@@ -1,11 +1,11 @@
 package com.xiaoh.dormitoryrepairreportbackend.service;
 
 import com.baomidou.mybatisplus.extension.service.IService;
+import com.xiaoh.dormitoryrepairreportbackend.model.dto.common.PageResponse;
 import com.xiaoh.dormitoryrepairreportbackend.model.dto.workorder.WorkOrderQueryRequest;
 import com.xiaoh.dormitoryrepairreportbackend.model.dto.workorder.WorkOrderResponse;
+import com.xiaoh.dormitoryrepairreportbackend.model.dto.workorder.WorkOrderStatsResponse;
 import com.xiaoh.dormitoryrepairreportbackend.model.entity.WorkOrder;
-
-import java.util.List;
 
 /**
  * 工单表 服务类
@@ -67,10 +67,18 @@ public interface WorkOrderService extends IService<WorkOrder> {
 
     /**
      * 分页查询工单列表（多条件查询）
-     * 返回包含脱敏用户信息的工单响应DTO
+     * 返回包含脱敏用户信息的工单响应DTO和完整分页信息
+     * 使用游标分页保持性能，同时提供分页信息
      *
      * @param queryRequest 查询条件
-     * @return 工单响应列表
+     * @return 分页响应，包含工单列表和分页信息
      */
-    List<WorkOrderResponse> listWorkOrderPageWithConditions(WorkOrderQueryRequest queryRequest);
+    PageResponse<WorkOrderResponse> listWorkOrderPageWithConditions(WorkOrderQueryRequest queryRequest);
+
+    /**
+     * 获取工单统计信息
+     *
+     * @return 工单统计响应
+     */
+    WorkOrderStatsResponse getWorkOrderStats();
 }

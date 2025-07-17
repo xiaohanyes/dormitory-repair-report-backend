@@ -7,6 +7,7 @@ import com.xiaoh.dormitoryrepairreportbackend.common.BaseResponse;
 import com.xiaoh.dormitoryrepairreportbackend.common.ErrorCode;
 import com.xiaoh.dormitoryrepairreportbackend.constant.UserConstant;
 import com.xiaoh.dormitoryrepairreportbackend.exception.BusinessException;
+import com.xiaoh.dormitoryrepairreportbackend.model.dto.common.PageResponse;
 import com.xiaoh.dormitoryrepairreportbackend.model.dto.common.UpdateRequest;
 import com.xiaoh.dormitoryrepairreportbackend.model.dto.user.*;
 import com.xiaoh.dormitoryrepairreportbackend.model.entity.GeneralUser;
@@ -157,12 +158,13 @@ public class GeneralUserController {
     }
 
     /**
-     * 分页获取用户列表（游标分页）
+     * 分页获取用户列表
+     * 使用游标分页保持性能，同时返回完整分页信息
      */
     @PostMapping("/list/page")
-    @Operation(summary = "分页获取用户列表", description = "使用游标分页获取用户列表")
+    @Operation(summary = "分页获取用户列表", description = "使用游标分页获取用户列表，返回完整分页信息（总记录数、总页数等）")
     @RequireRole(UserConstant.UserType.ADMIN)
-    public BaseResponse<List<UserResponse>> listUserByPage(@RequestBody UserQueryRequest userQueryRequest) {
+    public BaseResponse<PageResponse<UserResponse>> listUserByPage(@RequestBody UserQueryRequest userQueryRequest) {
         if (userQueryRequest == null) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -176,11 +178,25 @@ public class GeneralUserController {
         QueryUtils.addLikeCondition(queryWrapper, "phone_number", userQueryRequest.getPhoneNumber());
         QueryUtils.addEqCondition(queryWrapper, "user_type", userQueryRequest.getUserType());
 
+        // 查询总记录数（包含分页条件）
+        Long total = generalUserService.count(queryWrapper);
+
         // 添加游标分页
         QueryUtils.addCursorPagination(queryWrapper, userQueryRequest.getLastId(), userQueryRequest.getPageSize());
 
+        // 查询用户列表
         List<GeneralUser> userList = generalUserService.list(queryWrapper);
-        return BaseResponse.success(UserConverter.toUserResponseList(userList));
+        List<UserResponse> userResponses = UserConverter.toUserResponseList(userList);
+
+        // 获取下一页游标
+        Long nextCursor = QueryUtils.getNextCursor(userList);
+
+        // 计算当前页码
+        Long current = QueryUtils.calculateCurrentPage(userQueryRequest.getLastId(), userQueryRequest.getPageSize(), total);
+
+        // 构建分页响应
+        PageResponse<UserResponse> pageResponse = PageResponse.of(userResponses, current, userQueryRequest.getPageSize().longValue(), total, nextCursor);
+        return BaseResponse.success(pageResponse);
     }
 
     /**
@@ -268,6 +284,48 @@ public class GeneralUserController {
 
         if (!updateSuccess) {
             throw new BusinessException(ErrorCode.OPERATION_ERROR, "密码修改失败");
+        }
+
+        return BaseResponse.success(true);
+    }
+
+    /**
+     * 管理员更新用户信息
+     */
+    @PostMapping("/admin/update")
+    @Operation(summary = "管理员更新用户信息", description = "管理员更新用户信息，包括用户类型")
+    @RequireRole(UserConstant.UserType.ADMIN)
+    @Transactional(rollbackFor = Exception.class)
+    public BaseResponse<Boolean> adminUpdateUser(@Valid @RequestBody UserAdminUpdateRequest updateRequest, HttpServletRequest request) {
+        if (updateRequest == null || updateRequest.getId() == null) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR);
+        }
+
+        Long userId = updateRequest.getId();
+
+        // 校验用户是否存在
+        GeneralUser existingUser = generalUserService.getById(userId);
+        if (existingUser == null) {
+            throw new BusinessException(ErrorCode.USER_NOT_EXIST);
+        }
+
+        // 如果要更新为学生类型，必须提供宿舍地址
+        if (UserConstant.UserType.STUDENT == updateRequest.getUserType() &&
+            StrUtil.isBlank(updateRequest.getDormitoryName())) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "学生用户必须填写宿舍地址");
+        }
+
+        boolean updateSuccess = generalUserService.adminUpdateUserInfo(
+                userId,
+                updateRequest.getNickName(),
+                updateRequest.getEmail(),
+                updateRequest.getPhoneNumber(),
+                updateRequest.getUserType(),
+                updateRequest.getDormitoryName()
+        );
+
+        if (!updateSuccess) {
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "更新用户信息失败");
         }
 
         return BaseResponse.success(true);

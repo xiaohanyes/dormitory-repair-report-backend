@@ -10,8 +10,10 @@ import com.xiaoh.dormitoryrepairreportbackend.constant.WorkOrderConstant;
 import com.xiaoh.dormitoryrepairreportbackend.exception.BusinessException;
 import com.xiaoh.dormitoryrepairreportbackend.mapper.WorkOrderMapper;
 import com.xiaoh.dormitoryrepairreportbackend.model.dto.ai.AiAssignmentResult;
+import com.xiaoh.dormitoryrepairreportbackend.model.dto.common.PageResponse;
 import com.xiaoh.dormitoryrepairreportbackend.model.dto.workorder.WorkOrderQueryRequest;
 import com.xiaoh.dormitoryrepairreportbackend.model.dto.workorder.WorkOrderResponse;
+import com.xiaoh.dormitoryrepairreportbackend.model.dto.workorder.WorkOrderStatsResponse;
 import com.xiaoh.dormitoryrepairreportbackend.model.entity.GeneralUser;
 import com.xiaoh.dormitoryrepairreportbackend.model.entity.RepairCategory;
 import com.xiaoh.dormitoryrepairreportbackend.model.entity.WorkOrder;
@@ -25,7 +27,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -150,6 +151,9 @@ public class WorkOrderServiceImpl extends ServiceImpl<WorkOrderMapper, WorkOrder
             throw new BusinessException(ErrorCode.WORK_ORDER_NOT_EXIST);
         }
 
+        // 验证状态转换是否合法
+        validateStatusTransition(workOrder.getStatus(), status);
+
         workOrder.setStatus(status);
         workOrder.setUpdatedAt(LocalDateTime.now());
 
@@ -160,7 +164,7 @@ public class WorkOrderServiceImpl extends ServiceImpl<WorkOrderMapper, WorkOrder
             log.setWorkOrderId(workOrderId);
             log.setOperatorId(operatorId);
             log.setOperationType("STATUS_UPDATE");
-            log.setContent("更新工单状态为：" + status);
+            log.setContent("更新工单状态为：" + getStatusName(status));
             log.setCreatedAt(LocalDateTime.now());
             workOrderLogService.save(log);
         }
@@ -183,7 +187,7 @@ public class WorkOrderServiceImpl extends ServiceImpl<WorkOrderMapper, WorkOrder
 
         workOrder.setRating(rating);
         workOrder.setReviewComment(reviewComment);
-        workOrder.setStatus(WorkOrderConstant.Status.COMPLETED);
+        workOrder.setStatus(WorkOrderConstant.Status.REVIEWED);
 
         boolean result = this.updateById(workOrder);
         if (result) {
@@ -253,7 +257,7 @@ public class WorkOrderServiceImpl extends ServiceImpl<WorkOrderMapper, WorkOrder
     }
 
     @Override
-    public List<WorkOrderResponse> listWorkOrderPageWithConditions(WorkOrderQueryRequest queryRequest) {
+    public PageResponse<WorkOrderResponse> listWorkOrderPageWithConditions(WorkOrderQueryRequest queryRequest) {
         QueryWrapper<WorkOrder> queryWrapper = new QueryWrapper<>();
 
         // 1. 根据报修人账号查询报修人ID
@@ -262,7 +266,7 @@ public class WorkOrderServiceImpl extends ServiceImpl<WorkOrderMapper, WorkOrder
             reporterQuery.like("account_name", queryRequest.getReporterAccount());
             List<GeneralUser> reporters = generalUserService.list(reporterQuery);
             if (reporters.isEmpty()) {
-                return new ArrayList<>(); // 没有找到匹配的报修人，返回空列表
+                return PageResponse.empty(queryRequest.getCurrent(), queryRequest.getPageSize().longValue());
             }
             List<Long> reporterIds = reporters.stream().map(GeneralUser::getId).collect(Collectors.toList());
             queryWrapper.in("reporter_id", reporterIds);
@@ -274,7 +278,7 @@ public class WorkOrderServiceImpl extends ServiceImpl<WorkOrderMapper, WorkOrder
             handlerQuery.like("account_name", queryRequest.getHandlerAccount());
             List<GeneralUser> handlers = generalUserService.list(handlerQuery);
             if (handlers.isEmpty()) {
-                return new ArrayList<>(); // 没有找到匹配的处理人，返回空列表
+                return PageResponse.empty(queryRequest.getCurrent(), queryRequest.getPageSize().longValue());
             }
             List<Long> handlerIds = handlers.stream().map(GeneralUser::getId).collect(Collectors.toList());
             queryWrapper.in("handler_id", handlerIds);
@@ -286,7 +290,7 @@ public class WorkOrderServiceImpl extends ServiceImpl<WorkOrderMapper, WorkOrder
             categoryQuery.like("category_name", queryRequest.getCategoryName());
             List<RepairCategory> categories = repairCategoryService.list(categoryQuery);
             if (categories.isEmpty()) {
-                return new ArrayList<>(); // 没有找到匹配的类别，返回空列表
+                return PageResponse.empty(queryRequest.getCurrent(), queryRequest.getPageSize().longValue());
             }
             List<Integer> categoryIds = categories.stream().map(RepairCategory::getId).collect(Collectors.toList());
             queryWrapper.in("category_id", categoryIds);
@@ -299,16 +303,19 @@ public class WorkOrderServiceImpl extends ServiceImpl<WorkOrderMapper, WorkOrder
         QueryUtils.addTimeRangeCondition(queryWrapper, "created_at",
                 queryRequest.getCreatedAtStart(), queryRequest.getCreatedAtEnd());
 
-        // 5. 添加游标分页
+        // 5. 查询总记录数（包含分页条件）
+        Long total = this.count(queryWrapper);
+
+        // 6. 添加游标分页
         QueryUtils.addCursorPagination(queryWrapper, queryRequest.getLastId(), queryRequest.getPageSize());
 
-        // 6. 查询工单列表
+        // 7. 查询工单列表
         List<WorkOrder> workOrders = this.list(queryWrapper);
         if (workOrders.isEmpty()) {
-            return new ArrayList<>();
+            return PageResponse.empty(queryRequest.getCurrent(), queryRequest.getPageSize().longValue());
         }
 
-        // 7. 批量查询用户信息
+        // 8. 批量查询用户信息
         List<Long> userIds = WorkOrderConverter.extractUserIds(workOrders);
         Map<Long, GeneralUser> userMap = Map.of();
         if (!userIds.isEmpty()) {
@@ -316,7 +323,7 @@ public class WorkOrderServiceImpl extends ServiceImpl<WorkOrderMapper, WorkOrder
             userMap = users.stream().collect(Collectors.toMap(GeneralUser::getId, Function.identity()));
         }
 
-        // 8. 批量查询类别信息
+        // 9. 批量查询类别信息
         List<Integer> categoryIds = WorkOrderConverter.extractCategoryIds(workOrders);
         Map<Integer, RepairCategory> categoryMap = Map.of();
         if (!categoryIds.isEmpty()) {
@@ -324,7 +331,145 @@ public class WorkOrderServiceImpl extends ServiceImpl<WorkOrderMapper, WorkOrder
             categoryMap = categories.stream().collect(Collectors.toMap(RepairCategory::getId, Function.identity()));
         }
 
-        // 9. 转换为响应DTO
-        return WorkOrderConverter.toWorkOrderResponseList(workOrders, userMap, categoryMap);
+        // 10. 转换为响应DTO
+        List<WorkOrderResponse> workOrderResponses = WorkOrderConverter.toWorkOrderResponseList(workOrders, userMap, categoryMap);
+
+        // 11. 获取下一页游标
+        Long nextCursor = QueryUtils.getNextCursor(workOrders);
+
+        // 12. 计算当前页码
+        Long current = QueryUtils.calculateCurrentPage(queryRequest.getLastId(), queryRequest.getPageSize(), total);
+
+        // 13. 构建分页响应
+        return PageResponse.of(workOrderResponses, current, queryRequest.getPageSize().longValue(), total, nextCursor);
+    }
+
+    @Override
+    public WorkOrderStatsResponse getWorkOrderStats() {
+        WorkOrderStatsResponse stats = new WorkOrderStatsResponse();
+
+        // 查询总工单数（排除逻辑删除的）
+        QueryWrapper<WorkOrder> totalWrapper = new QueryWrapper<>();
+        Long totalCount = this.count(totalWrapper);
+        stats.setTotalCount(totalCount);
+
+        // 查询待处理工单数
+        QueryWrapper<WorkOrder> pendingWrapper = new QueryWrapper<>();
+        pendingWrapper.eq("status", WorkOrderConstant.Status.PENDING);
+        Long pendingCount = this.count(pendingWrapper);
+        stats.setPendingCount(pendingCount);
+
+        // 查询处理中工单数
+        QueryWrapper<WorkOrder> inProgressWrapper = new QueryWrapper<>();
+        inProgressWrapper.eq("status", WorkOrderConstant.Status.IN_PROGRESS);
+        Long inProgressCount = this.count(inProgressWrapper);
+        stats.setInProgressCount(inProgressCount);
+
+        // 查询已完成工单数
+        QueryWrapper<WorkOrder> completedWrapper = new QueryWrapper<>();
+        completedWrapper.eq("status", WorkOrderConstant.Status.COMPLETED);
+        Long completedCount = this.count(completedWrapper);
+        stats.setCompletedCount(completedCount);
+
+        // 查询已评价工单数
+        QueryWrapper<WorkOrder> reviewedWrapper = new QueryWrapper<>();
+        reviewedWrapper.eq("status", WorkOrderConstant.Status.REVIEWED);
+        Long reviewedCount = this.count(reviewedWrapper);
+        stats.setReviewedCount(reviewedCount);
+
+        // 查询已取消工单数
+        QueryWrapper<WorkOrder> cancelledWrapper = new QueryWrapper<>();
+        cancelledWrapper.eq("status", WorkOrderConstant.Status.CANCELLED);
+        Long cancelledCount = this.count(cancelledWrapper);
+        stats.setCancelledCount(cancelledCount);
+
+        return stats;
+    }
+
+    /**
+     * 验证工单状态转换是否合法
+     *
+     * @param currentStatus 当前状态
+     * @param newStatus     新状态
+     */
+    private void validateStatusTransition(Integer currentStatus, Integer newStatus) {
+        if (currentStatus == null || newStatus == null) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "工单状态不能为空");
+        }
+
+        // 如果状态没有变化，直接返回
+        if (currentStatus.equals(newStatus)) {
+            return;
+        }
+
+        // 定义合法的状态转换规则
+        switch (currentStatus) {
+            case WorkOrderConstant.Status.PENDING: // 待处理
+                // 待处理可以转为：处理中、已取消
+                if (newStatus != WorkOrderConstant.Status.IN_PROGRESS &&
+                    newStatus != WorkOrderConstant.Status.CANCELLED) {
+                    throw new BusinessException(ErrorCode.WORK_ORDER_STATUS_ERROR,
+                        "待处理状态只能转为处理中或已取消");
+                }
+                break;
+
+            case WorkOrderConstant.Status.IN_PROGRESS: // 处理中
+                // 处理中可以转为：已完成、已取消
+                if (newStatus != WorkOrderConstant.Status.COMPLETED &&
+                    newStatus != WorkOrderConstant.Status.CANCELLED) {
+                    throw new BusinessException(ErrorCode.WORK_ORDER_STATUS_ERROR,
+                        "处理中状态只能转为已完成或已取消");
+                }
+                break;
+
+            case WorkOrderConstant.Status.COMPLETED: // 已完成
+                // 已完成只能转为：已评价（通过评价接口）
+                if (newStatus != WorkOrderConstant.Status.REVIEWED) {
+                    throw new BusinessException(ErrorCode.WORK_ORDER_STATUS_ERROR,
+                        "已完成状态只能通过评价转为已评价");
+                }
+                break;
+
+            case WorkOrderConstant.Status.REVIEWED: // 已评价
+                // 已评价是终态，不能再转换
+                throw new BusinessException(ErrorCode.WORK_ORDER_STATUS_ERROR,
+                    "已评价状态不能再变更");
+
+            case WorkOrderConstant.Status.CANCELLED: // 已取消
+                // 已取消是终态，不能再转换
+                throw new BusinessException(ErrorCode.WORK_ORDER_STATUS_ERROR,
+                    "已取消状态不能再变更");
+
+            default:
+                throw new BusinessException(ErrorCode.WORK_ORDER_STATUS_ERROR,
+                    "未知的工单状态");
+        }
+    }
+
+    /**
+     * 获取状态名称
+     *
+     * @param status 状态码
+     * @return 状态名称
+     */
+    private String getStatusName(Integer status) {
+        if (status == null) {
+            return "未知";
+        }
+
+        switch (status) {
+            case WorkOrderConstant.Status.PENDING:
+                return "待处理";
+            case WorkOrderConstant.Status.IN_PROGRESS:
+                return "处理中";
+            case WorkOrderConstant.Status.COMPLETED:
+                return "已完成";
+            case WorkOrderConstant.Status.REVIEWED:
+                return "已评价";
+            case WorkOrderConstant.Status.CANCELLED:
+                return "已取消";
+            default:
+                return "未知状态(" + status + ")";
+        }
     }
 }

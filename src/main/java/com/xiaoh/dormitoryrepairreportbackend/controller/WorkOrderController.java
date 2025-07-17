@@ -7,6 +7,7 @@ import com.xiaoh.dormitoryrepairreportbackend.common.ErrorCode;
 import com.xiaoh.dormitoryrepairreportbackend.constant.UserConstant;
 import com.xiaoh.dormitoryrepairreportbackend.exception.BusinessException;
 import com.xiaoh.dormitoryrepairreportbackend.model.dto.ai.AiRecommendationResponse;
+import com.xiaoh.dormitoryrepairreportbackend.model.dto.common.PageResponse;
 import com.xiaoh.dormitoryrepairreportbackend.model.dto.common.UpdateRequest;
 import com.xiaoh.dormitoryrepairreportbackend.model.dto.workorder.*;
 import com.xiaoh.dormitoryrepairreportbackend.model.entity.GeneralUser;
@@ -32,7 +33,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 
 /**
@@ -130,8 +130,7 @@ public class WorkOrderController {
                 (currentUser.getUserType() == null || currentUser.getUserType() != UserConstant.UserType.ADMIN)) {
             throw new BusinessException(ErrorCode.NO_AUTH_ERROR);
         }
-
-
+        workOrderService.updateWorkOrderStatus(workOrder.getId(), workOrder.getStatus(), UserHolder.getCurrentUserId());
         boolean result = workOrderService.updateById(workOrder);
         return BaseResponse.success(result);
     }
@@ -180,16 +179,17 @@ public class WorkOrderController {
 
     /**
      * 分页获取工单列表
+     * 使用游标分页保持性能，同时返回完整分页信息
      */
     @PostMapping("/list/page")
-    @Operation(summary = "分页获取工单列表", description = "支持通过账号、类别名称等查询，返回脱敏的用户信息")
-    public BaseResponse<List<WorkOrderResponse>> listWorkOrderByPage(@RequestBody WorkOrderQueryRequest workOrderQueryRequest) {
+    @Operation(summary = "分页获取工单列表", description = "支持通过账号、类别名称等查询，返回脱敏的用户信息和完整分页信息（总记录数、总页数等）")
+    public BaseResponse<PageResponse<WorkOrderResponse>> listWorkOrderByPage(@RequestBody WorkOrderQueryRequest workOrderQueryRequest) {
         if (workOrderQueryRequest == null) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
 
-        List<WorkOrderResponse> workOrderList = workOrderService.listWorkOrderPageWithConditions(workOrderQueryRequest);
-        return BaseResponse.success(workOrderList);
+        PageResponse<WorkOrderResponse> pageResponse = workOrderService.listWorkOrderPageWithConditions(workOrderQueryRequest);
+        return BaseResponse.success(pageResponse);
     }
 
     /**
@@ -251,6 +251,49 @@ public class WorkOrderController {
         String reviewComment = reviewRequest.getReviewComment();
 
         boolean result = workOrderService.reviewWorkOrder(workOrderId, rating, reviewComment, UserHolder.getCurrentUserId());
+        return BaseResponse.success(result);
+    }
+
+    /**
+     * 获取工单统计信息
+     */
+    @PostMapping("/stats")
+    @Operation(summary = "获取工单统计信息", description = "获取工单各状态的统计数据")
+    @RequireRole(UserConstant.UserType.ADMIN)
+    public BaseResponse<WorkOrderStatsResponse> getWorkOrderStats() {
+        WorkOrderStatsResponse stats = workOrderService.getWorkOrderStats();
+        return BaseResponse.success(stats);
+    }
+
+    /**
+     * 更新工单状态
+     */
+    @PostMapping("/update-status")
+    @Operation(summary = "更新工单状态", description = "更新工单状态，遵循状态转换规则")
+    @RequireRole({UserConstant.UserType.MAINTENANCE, UserConstant.UserType.ADMIN})
+    public BaseResponse<Boolean> updateWorkOrderStatus(@Valid @RequestBody WorkOrderStatusUpdateRequest statusUpdateRequest) {
+        if (statusUpdateRequest == null) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR);
+        }
+
+        Long workOrderId = statusUpdateRequest.getWorkOrderId();
+        Integer status = statusUpdateRequest.getStatus();
+        Long operatorId = UserHolder.getCurrentUserId();
+
+        // 验证工单是否存在
+        WorkOrder workOrder = workOrderService.getById(workOrderId);
+        if (workOrder == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "工单不存在");
+        }
+
+        // 检查权限：只有处理人或管理员可以更新状态
+        GeneralUser currentUser = UserHolder.getCurrentUser();
+        if (!currentUser.getId().equals(workOrder.getHandlerId()) &&
+            currentUser.getUserType() != UserConstant.UserType.ADMIN) {
+            throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "只有工单处理人或管理员可以更新状态");
+        }
+
+        boolean result = workOrderService.updateWorkOrderStatus(workOrderId, status, operatorId);
         return BaseResponse.success(result);
     }
 }

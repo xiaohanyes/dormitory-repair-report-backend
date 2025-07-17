@@ -7,6 +7,7 @@ import com.xiaoh.dormitoryrepairreportbackend.common.BaseResponse;
 import com.xiaoh.dormitoryrepairreportbackend.common.ErrorCode;
 import com.xiaoh.dormitoryrepairreportbackend.constant.UserConstant;
 import com.xiaoh.dormitoryrepairreportbackend.exception.BusinessException;
+import com.xiaoh.dormitoryrepairreportbackend.model.dto.common.PageResponse;
 import com.xiaoh.dormitoryrepairreportbackend.model.dto.skill.*;
 import com.xiaoh.dormitoryrepairreportbackend.model.entity.GeneralUser;
 import com.xiaoh.dormitoryrepairreportbackend.model.entity.MaintenanceSkill;
@@ -24,8 +25,8 @@ import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.ZoneOffset;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -113,11 +114,12 @@ public class MaintenanceSkillController {
 
     /**
      * 查询维修工技能列表
+     * 使用游标分页保持性能，同时返回完整分页信息
      */
     @PostMapping("/list")
-    @Operation(summary = "查询维修工技能列表", description = "分页查询维修工技能信息")
+    @Operation(summary = "查询维修工技能列表", description = "分页查询维修工技能信息，返回完整分页信息（总记录数、总页数等）")
     @RequireRole(UserConstant.UserType.ADMIN)
-    public BaseResponse<List<MaintenanceSkillResponse>> listMaintenanceSkills(@Valid @RequestBody MaintenanceSkillQueryRequest queryRequest, HttpServletRequest request) {
+    public BaseResponse<PageResponse<MaintenanceSkillResponse>> listMaintenanceSkills(@Valid @RequestBody MaintenanceSkillQueryRequest queryRequest, HttpServletRequest request) {
         if (queryRequest == null) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -140,7 +142,7 @@ public class MaintenanceSkillController {
             List<GeneralUser> users = generalUserService.list(userQueryWrapper);
             if (users.isEmpty()) {
                 // 没有找到匹配的维修工，返回空列表
-                return BaseResponse.success(new ArrayList<>());
+                return BaseResponse.success(PageResponse.empty(queryRequest.getCurrent(), queryRequest.getPageSize().longValue()));
             }
             userIds = users.stream().map(GeneralUser::getId).collect(Collectors.toList());
             queryWrapper.in("user_id", userIds);
@@ -150,10 +152,27 @@ public class MaintenanceSkillController {
         }
 
         // 2. 添加维修类别ID查询条件
-        QueryUtils.addEqCondition(queryWrapper, "category_id", queryRequest.getCategoryId());
+        String categoryName = queryRequest.getCategoryName();
+        if (StrUtil.isNotBlank(categoryName)) {
+            // 根据类别名称查询类别ID
+            QueryWrapper<RepairCategory> categoryQueryWrapper = new QueryWrapper<>();
+            categoryQueryWrapper.eq("category_name", categoryName);
+            RepairCategory category = repairCategoryService.getOne(categoryQueryWrapper, false);
+            QueryUtils.addEqCondition(queryWrapper, "category_id", category.getId());
+        }
 
-        // 3. 添加排序和分页（由于MaintenanceSkill表没有id字段，使用创建时间排序）
-        queryWrapper.orderByDesc("created_at");
+        // 3. 查询总记录数（不包含分页条件）
+        QueryWrapper<MaintenanceSkill> countWrapper = QueryUtils.createCountQueryWrapper(queryWrapper);
+        Long total = maintenanceSkillService.count(countWrapper);
+
+        // 4. 添加排序和游标分页（由于MaintenanceSkill表没有id字段，使用created_at时间戳作为游标）
+        queryWrapper.orderByAsc("created_at");
+
+        // 使用created_at时间戳作为游标进行分页
+        if (queryRequest.getLastId() != null) {
+            // lastId在这里表示上一页最后一条记录的created_at时间戳
+            queryWrapper.gt("created_at", new java.util.Date(queryRequest.getLastId()));
+        }
 
         // 限制页面大小
         int pageSize = QueryUtils.validatePageSize(queryRequest.getPageSize());
@@ -161,15 +180,22 @@ public class MaintenanceSkillController {
 
         List<MaintenanceSkill> skills = maintenanceSkillService.list(queryWrapper);
 
-        // 转换为响应DTO
+        // 转换为响应DTO - 不再进行去重，保留所有技能记录
         List<MaintenanceSkillResponse> responses = convertToSkillResponses(skills);
-        // 根据userId去重
-        HashSet<Long> set = new HashSet<>();
-        responses = responses.stream()
-                .filter(response -> set.add(response.getUserId()))
-                .collect(Collectors.toList());
 
-        return BaseResponse.success(responses);
+        // 获取下一页游标（使用最后一条记录的created_at时间戳）
+        Long nextCursor = null;
+        if (!skills.isEmpty()) {
+            MaintenanceSkill lastSkill = skills.get(skills.size() - 1);
+            nextCursor = lastSkill.getCreatedAt().toEpochSecond(ZoneOffset.UTC);
+        }
+
+        // 计算当前页码
+        Long current = QueryUtils.calculateCurrentPage(queryRequest.getLastId(), queryRequest.getPageSize(), total);
+
+        // 构建分页响应
+        PageResponse<MaintenanceSkillResponse> pageResponse = PageResponse.of(responses, current, queryRequest.getPageSize().longValue(), total, nextCursor);
+        return BaseResponse.success(pageResponse);
     }
 
     /**
@@ -274,6 +300,17 @@ public class MaintenanceSkillController {
         }).collect(Collectors.toList());
 
         return BaseResponse.success(responses);
+    }
+
+    /**
+     * 获取技能统计信息
+     */
+    @PostMapping("/stats")
+    @Operation(summary = "获取技能统计信息", description = "获取维修工和技能的统计数据")
+    @RequireRole(UserConstant.UserType.ADMIN)
+    public BaseResponse<SkillStatsResponse> getSkillStats(HttpServletRequest request) {
+        SkillStatsResponse stats = maintenanceSkillService.getSkillStats();
+        return BaseResponse.success(stats);
     }
 
     /**

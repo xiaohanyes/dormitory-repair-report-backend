@@ -1,6 +1,7 @@
 package com.xiaoh.dormitoryrepairreportbackend.service;
 
 import com.baomidou.mybatisplus.extension.service.IService;
+import com.xiaoh.dormitoryrepairreportbackend.model.dto.skill.SkillStatsResponse;
 import com.xiaoh.dormitoryrepairreportbackend.model.entity.MaintenanceSkill;
 
 import java.util.List;
@@ -43,4 +44,11 @@ public interface MaintenanceSkillService extends IService<MaintenanceSkill> {
      * @return 是否成功
      */
     boolean removeMaintenanceSkill(Long userId, Integer categoryId);
+
+    /**
+     * 获取技能统计信息
+     *
+     * @return 技能统计响应
+     */
+    SkillStatsResponse getSkillStats();
 }

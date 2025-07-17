@@ -9,7 +9,7 @@
         <relativePath/> <!-- lookup parent from repository -->
     </parent>
     <groupId>com.xiaoh</groupId>
-    <artifactId>Dormitory-repair-report-backend</artifactId>
+    <artifactId>dormitory-repair-report-backend</artifactId>
     <version>0.0.1-SNAPSHOT</version>
     <name>Dormitory-repair-report-backend</name>
     <description>Dormitory-repair-report-backend</description>

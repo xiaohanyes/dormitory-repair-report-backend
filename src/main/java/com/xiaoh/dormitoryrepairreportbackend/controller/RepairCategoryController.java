@@ -7,6 +7,7 @@ import com.xiaoh.dormitoryrepairreportbackend.exception.BusinessException;
 import com.xiaoh.dormitoryrepairreportbackend.model.dto.category.RepairCategoryAddRequest;
 import com.xiaoh.dormitoryrepairreportbackend.model.dto.category.RepairCategoryQueryRequest;
 import com.xiaoh.dormitoryrepairreportbackend.model.dto.category.RepairCategoryUpdateRequest;
+import com.xiaoh.dormitoryrepairreportbackend.model.dto.common.PageResponse;
 import com.xiaoh.dormitoryrepairreportbackend.model.dto.common.UpdateRequest;
 import com.xiaoh.dormitoryrepairreportbackend.model.entity.RepairCategory;
 import com.xiaoh.dormitoryrepairreportbackend.service.RepairCategoryService;
@@ -127,11 +128,12 @@ public class RepairCategoryController {
     }
 
     /**
-     * 分页获取维修类别列表（游标分页）
+     * 分页获取维修类别列表
+     * 使用游标分页保持性能，同时返回完整分页信息
      */
     @PostMapping("/list/page")
-    @Operation(summary = "分页获取维修类别列表", description = "使用游标分页获取维修类别列表")
-    public BaseResponse<List<RepairCategory>> listRepairCategoryByPage(@RequestBody RepairCategoryQueryRequest categoryQueryRequest) {
+    @Operation(summary = "分页获取维修类别列表", description = "使用游标分页获取维修类别列表，返回完整分页信息（总记录数、总页数等）")
+    public BaseResponse<PageResponse<RepairCategory>> listRepairCategoryByPage(@RequestBody RepairCategoryQueryRequest categoryQueryRequest) {
         if (categoryQueryRequest == null) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -142,13 +144,25 @@ public class RepairCategoryController {
         QueryUtils.addLikeCondition(queryWrapper, "category_name", categoryQueryRequest.getCategoryName());
         QueryUtils.addEqCondition(queryWrapper, "is_active", categoryQueryRequest.getIsActive());
 
-        // 添加游标分页
-        QueryUtils.addCursorPagination(queryWrapper,
-                categoryQueryRequest.getLastId() != null ? categoryQueryRequest.getLastId().longValue() : null,
-                categoryQueryRequest.getPageSize());
+        // 查询总记录数（不包含分页条件）
+        QueryWrapper<RepairCategory> countWrapper = QueryUtils.createCountQueryWrapper(queryWrapper);
+        Long total = repairCategoryService.count(countWrapper);
 
+        // 添加游标分页
+        QueryUtils.addCursorPagination(queryWrapper, categoryQueryRequest.getLastId(), categoryQueryRequest.getPageSize());
+
+        // 查询维修类别列表
         List<RepairCategory> categoryList = repairCategoryService.list(queryWrapper);
-        return BaseResponse.success(categoryList);
+
+        // 获取下一页游标
+        Long nextCursor = QueryUtils.getNextCursor(categoryList);
+
+        // 计算当前页码
+        Long current = QueryUtils.calculateCurrentPage(categoryQueryRequest.getLastId(), categoryQueryRequest.getPageSize(), total);
+
+        // 构建分页响应
+        PageResponse<RepairCategory> pageResponse = PageResponse.of(categoryList, current, categoryQueryRequest.getPageSize().longValue(), total, nextCursor);
+        return BaseResponse.success(pageResponse);
     }
 
     /**

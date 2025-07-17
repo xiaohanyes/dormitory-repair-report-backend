@@ -1,4 +1,4 @@
-# 宿舍维修报修平台后端系统 - AI编写
+# 宿舍维修报修平台后端系统
 
 [![Java](https://img.shields.io/badge/Java-17-orange.svg)](https://www.oracle.com/java/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5.3-brightgreen.svg)](https://spring.io/projects/spring-boot)
@@ -434,3 +434,5 @@ src/main/java/com/xiaoh/dormitoryrepairreportbackend/
 - **邮箱**：xiaoh@example.com
 - **技术支持**：提交Issue到项目仓库
 - **文档更新**：2025-07-16
+
+**注意**：以上均为AI编写，请自己辨别

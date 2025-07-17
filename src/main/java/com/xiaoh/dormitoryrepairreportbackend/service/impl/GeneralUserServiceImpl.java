@@ -6,11 +6,20 @@ import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.xiaoh.dormitoryrepairreportbackend.common.ErrorCode;
 import com.xiaoh.dormitoryrepairreportbackend.exception.BusinessException;
+import com.xiaoh.dormitoryrepairreportbackend.constant.UserConstant;
 import com.xiaoh.dormitoryrepairreportbackend.mapper.GeneralUserMapper;
 import com.xiaoh.dormitoryrepairreportbackend.model.entity.GeneralUser;
+import com.xiaoh.dormitoryrepairreportbackend.model.entity.UserAdmin;
+import com.xiaoh.dormitoryrepairreportbackend.model.entity.UserMaintenance;
+import com.xiaoh.dormitoryrepairreportbackend.model.entity.UserStudent;
 import com.xiaoh.dormitoryrepairreportbackend.service.GeneralUserService;
+import com.xiaoh.dormitoryrepairreportbackend.service.UserAdminService;
+import com.xiaoh.dormitoryrepairreportbackend.service.UserMaintenanceService;
+import com.xiaoh.dormitoryrepairreportbackend.service.UserStudentService;
+import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 统一用户表 服务实现类
@@ -24,6 +33,15 @@ public class GeneralUserServiceImpl extends ServiceImpl<GeneralUserMapper, Gener
      * 盐值，混淆密码
      */
     private static final String SALT = "xiaoh";
+
+    @Resource
+    private UserStudentService userStudentService;
+
+    @Resource
+    private UserMaintenanceService userMaintenanceService;
+
+    @Resource
+    private UserAdminService userAdminService;
 
     @Override
     public GeneralUser userLogin(String accountName, String password) {
@@ -206,5 +224,105 @@ public class GeneralUserServiceImpl extends ServiceImpl<GeneralUserMapper, Gener
         user.setPassword(encryptNewPassword);
 
         return this.updateById(user);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public boolean adminUpdateUserInfo(Long userId, String nickName, String email, String phoneNumber, Integer userType, String dormitoryName) {
+        if (userId == null) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "用户ID不能为空");
+        }
+
+        GeneralUser user = this.getById(userId);
+        if (user == null) {
+            throw new BusinessException(ErrorCode.USER_NOT_EXIST);
+        }
+
+        Integer oldUserType = user.getUserType();
+
+        // 检查邮箱是否已被其他用户使用
+        if (StrUtil.isNotBlank(email) && !email.equals(user.getEmail())) {
+            GeneralUser existingUser = getUserByEmail(email);
+            if (existingUser != null && !existingUser.getId().equals(userId)) {
+                throw new BusinessException(ErrorCode.USER_ALREADY_EXIST, "邮箱已被其他用户使用");
+            }
+        }
+
+        // 检查手机号是否已被其他用户使用
+        if (StrUtil.isNotBlank(phoneNumber) && !phoneNumber.equals(user.getPhoneNumber())) {
+            GeneralUser existingUser = getUserByPhoneNumber(phoneNumber);
+            if (existingUser != null && !existingUser.getId().equals(userId)) {
+                throw new BusinessException(ErrorCode.USER_ALREADY_EXIST, "手机号已被其他用户使用");
+            }
+        }
+
+        // 更新基本用户信息
+        if (StrUtil.isNotBlank(nickName)) {
+            user.setNickName(nickName);
+        }
+        if (StrUtil.isNotBlank(email)) {
+            user.setEmail(email);
+        }
+        if (StrUtil.isNotBlank(phoneNumber)) {
+            user.setPhoneNumber(phoneNumber);
+        }
+        if (userType != null && userType > 0 && userType <= 3) {
+            user.setUserType(userType);
+        }
+
+        boolean updateResult = this.updateById(user);
+        if (!updateResult) {
+            return false;
+        }
+
+        // 如果用户类型发生变化，需要处理扩展表
+        if (userType != null && !userType.equals(oldUserType)) {
+            handleUserTypeChange(userId, oldUserType, userType, dormitoryName);
+        } else if (userType != null && userType.equals(UserConstant.UserType.STUDENT) && StrUtil.isNotBlank(dormitoryName)) {
+            // 如果是学生用户且提供了宿舍地址，更新宿舍信息
+            userStudentService.updateDormitoryName(userId, dormitoryName);
+        }
+
+        return true;
+    }
+
+    /**
+     * 处理用户类型变更
+     */
+    private void handleUserTypeChange(Long userId, Integer oldUserType, Integer newUserType, String dormitoryName) {
+        // 删除旧的扩展信息
+        if (oldUserType != null) {
+            switch (oldUserType) {
+                case UserConstant.UserType.STUDENT:
+                    userStudentService.removeById(userId);
+                    break;
+                case UserConstant.UserType.MAINTENANCE:
+                    userMaintenanceService.removeById(userId);
+                    break;
+                case UserConstant.UserType.ADMIN:
+                    userAdminService.removeById(userId);
+                    break;
+            }
+        }
+
+        // 创建新的扩展信息
+        switch (newUserType) {
+            case UserConstant.UserType.STUDENT:
+                UserStudent userStudent = new UserStudent();
+                userStudent.setUserId(userId);
+                userStudent.setDormitoryName(StrUtil.isNotBlank(dormitoryName) ? dormitoryName : "未设置");
+                userStudentService.save(userStudent);
+                break;
+            case UserConstant.UserType.MAINTENANCE:
+                UserMaintenance userMaintenance = new UserMaintenance();
+                userMaintenance.setUserId(userId);
+                userMaintenanceService.save(userMaintenance);
+                break;
+            case UserConstant.UserType.ADMIN:
+                UserAdmin userAdmin = new UserAdmin();
+                userAdmin.setUserId(userId);
+                userAdminService.save(userAdmin);
+                break;
+        }
     }
 }
